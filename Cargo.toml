@@ -1,0 +1,8 @@
+[package]
+name = "pomo"
+version = "0.1.0"
+edition = "2021"
+description = "Temporizador Pomodoro para o terminal, com notificação do sistema"
+license = "MIT"
+
+[dependencies]
