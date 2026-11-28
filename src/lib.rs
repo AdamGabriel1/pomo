@@ -104,3 +104,71 @@ mod testes {
         assert_eq!(formatar(Duration::from_secs(65)), "01:05");
     }
 }
+
+/// Registro de focos concluídos, uma linha por foco: `AAAA-MM-DD<TAB>minutos`.
+pub mod registro {
+    use std::fs::{self, OpenOptions};
+    use std::io::{self, Write};
+    use std::path::{Path, PathBuf};
+
+    /// Caminho padrão: $POMO_FILE, ou ~/.local/share/pomo/sessoes.tsv.
+    pub fn caminho_padrao() -> PathBuf {
+        if let Ok(p) = std::env::var("POMO_FILE") {
+            return PathBuf::from(p);
+        }
+        let base = std::env::var("XDG_DATA_HOME")
+            .map(PathBuf::from)
+            .or_else(|_| std::env::var("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+            .unwrap_or_else(|_| PathBuf::from("."));
+        base.join("pomo").join("sessoes.tsv")
+    }
+
+    pub fn registrar(caminho: &Path, data: &str, minutos: u32) -> io::Result<()> {
+        if let Some(p) = caminho.parent() {
+            fs::create_dir_all(p)?;
+        }
+        let mut f = OpenOptions::new().create(true).append(true).open(caminho)?;
+        writeln!(f, "{data}\t{minutos}")
+    }
+
+    /// Soma os minutos de focos de uma data (AAAA-MM-DD). Linhas inválidas são ignoradas.
+    pub fn total_do_dia(conteudo: &str, data: &str) -> u32 {
+        conteudo
+            .lines()
+            .filter_map(|l| l.split_once('\t'))
+            .filter(|(d, _)| *d == data)
+            .filter_map(|(_, m)| m.trim().parse::<u32>().ok())
+            .sum()
+    }
+
+    pub fn ler(caminho: &Path) -> io::Result<String> {
+        match fs::read_to_string(caminho) {
+            Ok(s) => Ok(s),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    #[cfg(test)]
+    mod testes {
+        use super::*;
+
+        #[test]
+        fn soma_do_dia_ignora_outros_dias_e_lixo() {
+            let c = "2026-06-01\t25\n2026-06-02\t50\nlixo\n2026-06-01\tx\n2026-06-01\t25\n";
+            assert_eq!(total_do_dia(c, "2026-06-01"), 50);
+            assert_eq!(total_do_dia(c, "2026-07-01"), 0);
+        }
+
+        #[test]
+        fn registrar_acumula_no_arquivo() {
+            let dir = std::env::temp_dir().join(format!("pomo-reg-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            let caminho = dir.join("s.tsv");
+            registrar(&caminho, "2026-06-01", 25).unwrap();
+            registrar(&caminho, "2026-06-01", 25).unwrap();
+            assert_eq!(total_do_dia(&ler(&caminho).unwrap(), "2026-06-01"), 50);
+            fs::remove_dir_all(&dir).unwrap();
+        }
+    }
+}
